@@ -8,6 +8,7 @@ import {
   query,
   where,
   serverTimestamp,
+  deleteField,
   DocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -82,10 +83,11 @@ export async function updateTask(
   id: string,
   data: Partial<Omit<Task, 'id' | 'createdAt'>>
 ): Promise<void> {
-  await updateDoc(doc(db, COLLECTION, id), {
-    ...data,
-    updatedAt: serverTimestamp(),
-  });
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  for (const [key, value] of Object.entries(data)) {
+    payload[key] = value === undefined ? deleteField() : value;
+  }
+  await updateDoc(doc(db, COLLECTION, id), payload);
 }
 
 export async function completeTask(id: string): Promise<void> {

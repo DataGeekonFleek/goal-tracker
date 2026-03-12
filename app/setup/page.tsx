@@ -32,10 +32,15 @@ interface HabitTaskDraft {
   url: string;
 }
 
+interface TaskDraft {
+  description: string;
+  scheduledDate: string;
+}
+
 interface MilestoneDraft {
   name: string;
   targetWeekDate: string;
-  tasks: string[];
+  tasks: TaskDraft[];
 }
 
 function SetupInner() {
@@ -198,12 +203,14 @@ function SetupInner() {
             order: order++,
           });
           for (let i = 0; i < m.tasks.length; i++) {
-            const desc = m.tasks[i].trim();
+            const t = m.tasks[i];
+            const desc = t.description.trim();
             if (desc) {
               await createTask(user.uid, {
                 milestoneId: milestone.id,
                 identityId,
                 description: desc,
+                scheduledDate: t.scheduledDate ? new Date(t.scheduledDate + 'T12:00:00') : undefined,
                 order: i,
               });
             }
@@ -697,17 +704,27 @@ function SetupInner() {
                   <div key={i} className="p-4 rounded-lg border border-gray-200 space-y-3">
                     <p className="text-sm font-medium text-gray-800">{m.name}</p>
                     {m.tasks.map((task, j) => (
-                      <div key={j} className="flex gap-2">
+                      <div key={j} className="flex gap-2 items-center">
                         <input
                           type="text"
-                          value={task}
+                          value={task.description}
                           onChange={(e) => {
                             const updated = [...milestones];
-                            updated[i].tasks[j] = e.target.value;
+                            updated[i].tasks[j] = { ...updated[i].tasks[j], description: e.target.value };
                             setMilestones(updated);
                           }}
                           placeholder="Task description"
                           className="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent"
+                        />
+                        <input
+                          type="date"
+                          value={task.scheduledDate}
+                          onChange={(e) => {
+                            const updated = [...milestones];
+                            updated[i].tasks[j] = { ...updated[i].tasks[j], scheduledDate: e.target.value };
+                            setMilestones(updated);
+                          }}
+                          className="px-2 py-2 border border-gray-300 rounded-lg text-xs text-gray-600 focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent"
                         />
                         <button
                           onClick={() => {
@@ -715,7 +732,7 @@ function SetupInner() {
                             updated[i].tasks = updated[i].tasks.filter((_, idx) => idx !== j);
                             setMilestones(updated);
                           }}
-                          className="text-gray-400 hover:text-red-500 transition-colors"
+                          className="text-gray-400 hover:text-red-500 transition-colors flex-shrink-0"
                         >
                           ✕
                         </button>
@@ -724,7 +741,7 @@ function SetupInner() {
                     <button
                       onClick={() => {
                         const updated = [...milestones];
-                        updated[i].tasks = [...updated[i].tasks, ''];
+                        updated[i].tasks = [...updated[i].tasks, { description: '', scheduledDate: '' }];
                         setMilestones(updated);
                       }}
                       className="text-xs text-blue-600 hover:text-blue-700 font-medium"
@@ -786,7 +803,7 @@ function SetupInner() {
                       {milestones
                         .filter((m) => m.name.trim())
                         .map((m, i) => {
-                          const taskCount = m.tasks.filter((t) => t.trim()).length;
+                          const taskCount = m.tasks.filter((t) => t.description.trim()).length;
                           return (
                             <li key={i} className="text-sm text-gray-700">
                               {m.name}

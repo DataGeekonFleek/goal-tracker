@@ -16,7 +16,7 @@ interface Props {
   userId: string;
 }
 
-const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // ── Pomodoro ─────────────────────────────────────────────────────────────────
@@ -635,15 +635,17 @@ export default function DailyView({ userId }: Props) {
               const log = getLogForWeek(habit.id);
               const occurrences = log?.occurrences ?? 0;
               const identity = identities.find((i) => i.id === habit.identityId);
-              const isDone = occurrences >= habit.weeklyFrequency;
+              // Slot i is "done" when i < occurrences (same sequential-fill model as WeeklyView)
+              const slotIdx = (log?.scheduledDays ?? []).indexOf(dayName);
+              const isSlotDone = slotIdx >= 0 && slotIdx < occurrences;
               return (
                 <div key={habit.id} className="flex items-center gap-2.5 px-3 py-2 border-b border-stone-100 last:border-b-0 hover:bg-stone-50 transition-colors">
-                  <div onClick={() => occurrenceMutation.mutate({ habitId: habit.id, delta: isDone ? -1 : 1 })}
+                  <div onClick={() => occurrenceMutation.mutate({ habitId: habit.id, delta: isSlotDone ? -1 : 1 })}
                     className={`border-2 rounded-full flex-shrink-0 flex items-center justify-center cursor-pointer transition-all ${
-                      isDone ? 'bg-teal-600 border-teal-600' : 'border-stone-300 hover:border-teal-500'
+                      isSlotDone ? 'bg-teal-600 border-teal-600' : 'border-stone-300 hover:border-teal-500'
                     }`}
                     style={{ width: 18, height: 18 }}>
-                    {isDone && <span className="text-white" style={{ fontSize: 9 }}>✓</span>}
+                    {isSlotDone && <span className="text-white" style={{ fontSize: 9 }}>✓</span>}
                   </div>
                   <span className="text-sm flex-1 text-stone-800">{habit.name}</span>
                   {identity && (
@@ -682,8 +684,8 @@ export default function DailyView({ userId }: Props) {
 
       {/* ══ RIGHT: Pomodoro + Calendar ══ */}
       <div className="flex-[0.85] flex flex-col gap-3.5 sticky top-16 min-w-0">
-        <PomodoroCard />
         <CalendarCard date={today} />
+        <PomodoroCard />
       </div>
 
     </div>

@@ -92,6 +92,8 @@ export default function WeeklyView({ userId }: Props) {
   // ── Derived data ──
   const weekStartMs = weekStart.getTime();
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const nextWeekStart = addWeeks(weekStart, 1);
+  const nextWeekEnd = getWeekEnd(nextWeekStart);
 
   const getLog = (habitId: string): HabitLog | undefined =>
     habitLogs.find(l => l.habitId === habitId && l.weekStartDate.getTime() === weekStartMs);
@@ -122,14 +124,33 @@ export default function WeeklyView({ userId }: Props) {
     setLoggedSlots(slots);
   }, [habitIdSig, habitLogSig, weekStartMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const weekEndMs = weekEnd.getTime();
+  const hasTasksThisWeek = (milestoneId: string) =>
+    tasks.some(
+      t =>
+        t.milestoneId === milestoneId &&
+        t.scheduledDate != null &&
+        t.scheduledDate.getTime() >= weekStartMs &&
+        t.scheduledDate.getTime() <= weekEndMs
+    );
+
   const overdueMilestones = milestones.filter(
-    m => m.targetWeekDate.getTime() < weekStartMs && m.status !== 'completed'
+    m =>
+      m.targetWeekDate.getTime() < weekStartMs &&
+      m.status !== 'completed' &&
+      !hasTasksThisWeek(m.id)
   );
   const thisWeekMilestones = milestones.filter(m => m.targetWeekDate.getTime() === weekStartMs);
   const activeMilestones = thisWeekMilestones.filter(m => m.status !== 'completed');
   const completedThisWeek = thisWeekMilestones.filter(m => m.status === 'completed');
   const scheduledMilestones = activeMilestones.filter(m => m.scheduledDate != null);
   const unscheduledMilestones = activeMilestones.filter(m => m.scheduledDate == null);
+  const spilloverMilestones = milestones.filter(
+    m =>
+      m.targetWeekDate.getTime() !== weekStartMs &&
+      m.status !== 'completed' &&
+      hasTasksThisWeek(m.id)
+  );
 
   // ── Mutations ──
   const daysMutation = useMutation({
@@ -217,6 +238,13 @@ export default function WeeklyView({ userId }: Props) {
       taskScheduleMutation.mutate({ id: taskId, scheduledDate: undefined });
       return;
     }
+    if (dayKey === 'next') {
+      taskScheduleMutation.mutate({
+        id: taskId,
+        scheduledDate: new Date(format(nextWeekStart, 'yyyy-MM-dd') + 'T12:00:00'),
+      });
+      return;
+    }
     const dayIdx = DAY_KEYS.indexOf(dayKey as DayKey);
     const dayDate = addDays(weekStart, dayIdx);
     taskScheduleMutation.mutate({
@@ -256,7 +284,13 @@ export default function WeeklyView({ userId }: Props) {
   const renderMilestoneCard = (milestone: Milestone) => {
     const project = projects.find(p => p.id === milestone.projectId);
     const identity = identities.find(id => id.id === milestone.identityId);
-    const milestoneTasks = tasks.filter(t => t.milestoneId === milestone.id);
+    const isPrimaryWeek = milestone.targetWeekDate.getTime() === weekStartMs;
+    const milestoneTasks = tasks.filter(t => {
+      if (t.milestoneId !== milestone.id) return false;
+      if (!t.scheduledDate) return isPrimaryWeek;
+      const d = t.scheduledDate.getTime();
+      return d >= weekStartMs && d <= weekEndMs;
+    });
     const isExpanded = expandedMilestones.has(milestone.id);
     const isDone = milestone.status === 'completed';
 
@@ -314,7 +348,13 @@ export default function WeeklyView({ userId }: Props) {
         {isExpanded && (
           <div className="border-t border-stone-100 px-2.5 py-2 bg-stone-50">
             {milestoneTasks.map(task => {
-              const taskDayKey = task.scheduledDate ? toDayKey(task.scheduledDate) : '';
+              const taskDayValue = task.scheduledDate
+                ? task.scheduledDate >= weekStart && task.scheduledDate <= weekEnd
+                  ? toDayKey(task.scheduledDate)
+                  : task.scheduledDate >= nextWeekStart && task.scheduledDate <= nextWeekEnd
+                  ? 'next'
+                  : ''
+                : '';
               return (
                 <div key={task.id} className="flex items-center gap-1.5 py-0.5">
                   <button
@@ -340,8 +380,10 @@ export default function WeeklyView({ userId }: Props) {
                     {task.description}
                   </span>
                   <select
-                    className="text-[10px] border border-stone-200 rounded px-1 py-0.5 text-stone-500 bg-white w-9 flex-shrink-0 focus:outline-none"
-                    value={taskDayKey}
+                    className={`text-[10px] border border-stone-200 rounded px-1 py-0.5 text-stone-500 bg-white flex-shrink-0 focus:outline-none ${
+                      taskDayValue === 'next' ? 'w-14' : 'w-9'
+                    }`}
+                    value={taskDayValue}
                     onChange={e => changeTaskDay(task.id, e.target.value)}
                     onClick={e => e.stopPropagation()}
                   >
@@ -349,6 +391,7 @@ export default function WeeklyView({ userId }: Props) {
                     {DAY_KEYS.map(dk => (
                       <option key={dk} value={dk}>{DAY_LABELS[dk]}</option>
                     ))}
+                    <option value="next">Next wk</option>
                   </select>
                 </div>
               );
@@ -484,8 +527,8 @@ export default function WeeklyView({ userId }: Props) {
         {/* Days panel (left) */}
         <div className="flex-[2] flex flex-col gap-1.5">
 
-          {/* Unscheduled milestones for this week */}
-          {unscheduledMilestones.length > 0 && (
+          {/* Unscheduled milestones for this week + spillovers from other weeks */}
+          {(unscheduledMilestones.length > 0 || spilloverMilestones.length > 0) && (
             <div className="bg-white border border-stone-200 rounded-[10px] overflow-hidden">
               <div className="px-3.5 py-2 bg-stone-50 border-b border-stone-100">
                 <span className="text-xs font-semibold text-stone-500">Unscheduled this week</span>
@@ -533,6 +576,7 @@ export default function WeeklyView({ userId }: Props) {
                     </div>
                   );
                 })}
+                {spilloverMilestones.map(m => renderMilestoneCard(m))}
               </div>
             </div>
           )}

@@ -28,6 +28,12 @@ export default function ProjectDetailPage() {
   const [newMilestoneName, setNewMilestoneName] = useState('');
   const [newMilestoneDate, setNewMilestoneDate] = useState('');
 
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
+  const [editMilestoneName, setEditMilestoneName] = useState('');
+  const [editMilestoneDate, setEditMilestoneDate] = useState('');
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTaskDesc, setEditTaskDesc] = useState('');
+
   const { data: project } = useQuery({
     queryKey: ['project', id],
     queryFn: () => getProject(id),
@@ -104,6 +110,29 @@ export default function ProjectDetailPage() {
     },
   });
 
+  const editMilestoneMutation = useMutation({
+    mutationFn: ({ milestoneId, name, targetWeekDate }: { milestoneId: string; name: string; targetWeekDate: Date }) =>
+      updateMilestone(milestoneId, { name, targetWeekDate: getWeekStart(targetWeekDate) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['milestones', userId, id] });
+      setEditingMilestoneId(null);
+    },
+  });
+
+  const editTaskMutation = useMutation({
+    mutationFn: ({ taskId, description }: { taskId: string; description: string }) =>
+      updateTask(taskId, { description }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tasks', userId, id] });
+      setEditingTaskId(null);
+    },
+  });
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: (taskId: string) => updateTask(taskId, { status: 'cancelled' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tasks', userId, id] }),
+  });
+
   const startEdit = () => {
     if (!project) return;
     setEditName(project.name);
@@ -128,6 +157,27 @@ export default function ProjectDetailPage() {
       next.has(milestoneId) ? next.delete(milestoneId) : next.add(milestoneId);
       return next;
     });
+  };
+
+  const startMilestoneEdit = (milestone: { id: string; name: string; targetWeekDate: Date }) => {
+    setEditingMilestoneId(milestone.id);
+    setEditMilestoneName(milestone.name);
+    setEditMilestoneDate(format(milestone.targetWeekDate, 'yyyy-MM-dd'));
+  };
+
+  const saveMilestoneEdit = (milestoneId: string) => {
+    if (!editMilestoneName.trim() || !editMilestoneDate) return;
+    editMilestoneMutation.mutate({
+      milestoneId,
+      name: editMilestoneName.trim(),
+      targetWeekDate: new Date(editMilestoneDate + 'T12:00:00'),
+    });
+  };
+
+  const startTaskEdit = (task: { id: string; description: string; status: string }) => {
+    if (task.status === 'completed') return;
+    setEditingTaskId(task.id);
+    setEditTaskDesc(task.description);
   };
 
   if (!project) {
@@ -287,59 +337,140 @@ export default function ProjectDetailPage() {
           <div className="space-y-3">
             {activeMilestones.map((milestone) => {
               const milestoneTasks = tasks.filter((t) => t.milestoneId === milestone.id);
-              const activeTasks = milestoneTasks.filter((t) => t.status !== 'completed');
-              const completedTasks = milestoneTasks.filter((t) => t.status === 'completed');
               const isExpanded = expandedMilestones.has(milestone.id);
               const taskInput = newTaskInputs[milestone.id] ?? '';
 
               return (
                 <div key={milestone.id} className="border border-gray-100 rounded-lg overflow-hidden">
-                  <div className="flex items-start gap-3 p-3">
-                    <button
-                      onClick={() =>
-                        milestoneMutation.mutate({ milestoneId: milestone.id, status: 'completed' })
-                      }
-                      className="w-5 h-5 rounded border-2 border-gray-300 hover:border-green-500 flex-shrink-0 mt-0.5 transition-colors"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900">{milestone.name}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        Week of {format(milestone.targetWeekDate, 'MMM d')}
-                        {milestone.isPriority && (
-                          <span className="ml-2 text-orange-500 font-medium">⚑ Priority</span>
-                        )}
-                      </p>
+                  {editingMilestoneId === milestone.id ? (
+                    <div className="flex items-center gap-2 p-3">
+                      <input
+                        value={editMilestoneName}
+                        onChange={(e) => setEditMilestoneName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveMilestoneEdit(milestone.id);
+                          if (e.key === 'Escape') setEditingMilestoneId(null);
+                        }}
+                        className="flex-1 text-sm font-medium border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-black"
+                        autoFocus
+                      />
+                      <input
+                        type="date"
+                        value={editMilestoneDate}
+                        onChange={(e) => setEditMilestoneDate(e.target.value)}
+                        className="text-xs border border-gray-300 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-black"
+                      />
+                      <button
+                        onClick={() => saveMilestoneEdit(milestone.id)}
+                        disabled={!editMilestoneName.trim() || !editMilestoneDate || editMilestoneMutation.isPending}
+                        className="px-2 py-1 bg-black text-white text-xs font-medium rounded hover:bg-gray-800 disabled:opacity-40 transition-colors"
+                      >
+                        Save
+                      </button>
+                      <button
+                        onClick={() => setEditingMilestoneId(null)}
+                        className="text-xs text-gray-400 hover:text-gray-700"
+                      >
+                        Cancel
+                      </button>
                     </div>
-                    <button
-                      onClick={() => toggleMilestone(milestone.id)}
-                      className="text-xs text-gray-400 hover:text-gray-700 flex-shrink-0 transition-colors px-2 py-1"
-                    >
-                      {isExpanded ? '▲' : '▼'} {milestoneTasks.length} task{milestoneTasks.length !== 1 ? 's' : ''}
-                    </button>
-                  </div>
+                  ) : (
+                    <div className="flex items-start gap-3 p-3">
+                      <button
+                        onClick={() =>
+                          milestoneMutation.mutate({ milestoneId: milestone.id, status: 'completed' })
+                        }
+                        className="w-5 h-5 rounded border-2 border-gray-300 hover:border-green-500 flex-shrink-0 mt-0.5 transition-colors"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-gray-900">{milestone.name}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          Week of {format(milestone.targetWeekDate, 'MMM d')}
+                          {milestone.isPriority && (
+                            <span className="ml-2 text-orange-500 font-medium">⚑ Priority</span>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <button
+                          onClick={() => startMilestoneEdit(milestone)}
+                          className="text-xs text-gray-400 hover:text-gray-700 transition-colors px-1 py-1"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => toggleMilestone(milestone.id)}
+                          className="text-xs text-gray-400 hover:text-gray-700 transition-colors px-2 py-1"
+                        >
+                          {isExpanded ? '▲' : '▼'} {milestoneTasks.length} task{milestoneTasks.length !== 1 ? 's' : ''}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {isExpanded && (
                     <div className="border-t border-gray-100 px-3 pb-3 pt-2 space-y-1.5">
-                      {activeTasks.map((task) => (
-                        <div key={task.id} className="flex items-start gap-2">
-                          <button
-                            onClick={() => taskToggleMutation.mutate({ taskId: task.id, status: 'completed' })}
-                            className="w-4 h-4 rounded border border-gray-300 hover:border-black flex-shrink-0 mt-0.5 transition-colors"
-                          />
-                          <p className="text-sm text-gray-700">{task.description}</p>
-                        </div>
-                      ))}
-                      {completedTasks.map((task) => (
-                        <div key={task.id} className="flex items-start gap-2 opacity-50">
-                          <button
-                            onClick={() => taskToggleMutation.mutate({ taskId: task.id, status: 'pending' })}
-                            className="w-4 h-4 rounded border border-green-400 bg-green-50 flex items-center justify-center flex-shrink-0 mt-0.5"
-                          >
-                            <span className="text-green-500 text-xs leading-none">✓</span>
-                          </button>
-                          <p className="text-sm text-gray-500 line-through">{task.description}</p>
-                        </div>
-                      ))}
+                      {milestoneTasks.map((task) => {
+                        const isDone = task.status === 'completed';
+                        const isEditingTask = editingTaskId === task.id;
+                        return (
+                          <div key={task.id} className="flex items-start gap-2 group">
+                            <button
+                              onClick={() => taskToggleMutation.mutate({ taskId: task.id, status: isDone ? 'pending' : 'completed' })}
+                              className={`w-4 h-4 rounded border flex-shrink-0 mt-0.5 flex items-center justify-center transition-colors ${
+                                isDone
+                                  ? 'bg-green-500 border-green-500'
+                                  : 'border-gray-300 hover:border-black'
+                              }`}
+                            >
+                              {isDone && <span className="text-white text-xs leading-none">✓</span>}
+                            </button>
+                            {isEditingTask ? (
+                              <>
+                                <input
+                                  value={editTaskDesc}
+                                  onChange={(e) => setEditTaskDesc(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && editTaskDesc.trim()) {
+                                      editTaskMutation.mutate({ taskId: task.id, description: editTaskDesc.trim() });
+                                    }
+                                    if (e.key === 'Escape') setEditingTaskId(null);
+                                  }}
+                                  className="flex-1 text-sm border border-gray-300 rounded px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-black"
+                                  autoFocus
+                                />
+                                <button
+                                  onClick={() => setEditingTaskId(null)}
+                                  className="text-xs text-gray-400 hover:text-gray-700 flex-shrink-0 mt-0.5"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <p
+                                  onClick={() => startTaskEdit(task)}
+                                  className={`text-sm flex-1 ${
+                                    isDone
+                                      ? 'line-through text-gray-400 cursor-default'
+                                      : 'text-gray-700 hover:text-black cursor-pointer'
+                                  }`}
+                                >
+                                  {task.description}
+                                </p>
+                                {!isDone && (
+                                  <button
+                                    onClick={() => deleteTaskMutation.mutate(task.id)}
+                                    className="opacity-0 group-hover:opacity-100 text-gray-300 hover:text-red-400 transition-all text-sm flex-shrink-0 mt-0.5"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
                       <div className="flex items-center gap-2 pt-1 border-t border-gray-100 mt-1">
                         <input
                           type="text"
